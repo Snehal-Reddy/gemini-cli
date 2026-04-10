@@ -7,7 +7,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fs from 'node:fs/promises';
+import * as net from 'node:net';
 import { SessionIpcServer } from './SessionIpcServer.js';
+import { coreEvents } from '@google/gemini-cli-core/src/utils/events.js';
 
 describe('SessionIpcServer', () => {
   const sessionId = 'test-session-id';
@@ -63,5 +65,58 @@ describe('SessionIpcServer', () => {
     // Verify files are deleted
     await expect(fs.stat(sockPath)).rejects.toThrow('ENOENT');
     await expect(fs.stat(jsonPath)).rejects.toThrow('ENOENT');
+  });
+
+  it('broadcasts STATE_CHANGE and OUTPUT events to connected clients', async () => {
+    await server.start();
+
+    const client = net.createConnection(sockPath);
+
+    // Create a promise to collect data
+    const dataPromise = new Promise<string[]>((resolve) => {
+      const received: string[] = [];
+      let buffer = '';
+      client.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        // The last element is either empty string (if ends with \n) or partial message
+        buffer = lines.pop() || '';
+        received.push(...lines);
+
+        if (received.length === 2) {
+          resolve(received);
+        }
+      });
+    });
+
+    // Wait for the client connection to be established
+    await new Promise<void>((resolve) => {
+      client.once('connect', () => resolve());
+    });
+
+    // Wait a brief moment to ensure the server socket handler adds the client
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Emit events via coreEvents
+    coreEvents.emitAgentStateChange('RUNNING');
+    coreEvents.emitOutput(false, 'Applying fix to auth.ts...');
+
+    const receivedLines = await dataPromise;
+    client.end();
+
+    expect(receivedLines).toHaveLength(2);
+
+    const stateChangeObj = JSON.parse(receivedLines[0]);
+    expect(stateChangeObj).toEqual({
+      type: 'STATE_CHANGE',
+      state: 'RUNNING',
+    });
+
+    const outputObj = JSON.parse(receivedLines[1]);
+    expect(outputObj).toEqual({
+      type: 'OUTPUT',
+      source: 'agent',
+      content: 'Applying fix to auth.ts...',
+    });
   });
 });

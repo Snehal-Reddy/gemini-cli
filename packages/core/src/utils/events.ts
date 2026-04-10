@@ -203,6 +203,7 @@ export enum CoreEvent {
   QuotaChanged = 'quota-changed',
   TelemetryKeychainAvailability = 'telemetry-keychain-availability',
   TelemetryTokenStorageType = 'telemetry-token-storage-type',
+  AgentStateChange = 'agent-state-change',
 }
 
 /**
@@ -210,6 +211,10 @@ export enum CoreEvent {
  */
 export interface EditorSelectedPayload {
   editor?: EditorType;
+}
+
+export interface AgentStateChangePayload {
+  state: string;
 }
 
 export interface CoreEvents extends ExtensionEvents {
@@ -237,6 +242,7 @@ export interface CoreEvents extends ExtensionEvents {
   [CoreEvent.SlashCommandConflicts]: [SlashCommandConflictsPayload];
   [CoreEvent.TelemetryKeychainAvailability]: [KeychainAvailabilityEvent];
   [CoreEvent.TelemetryTokenStorageType]: [TokenStorageInitializationEvent];
+  [CoreEvent.AgentStateChange]: [AgentStateChangePayload];
 }
 
 type EventBacklogItem = {
@@ -445,6 +451,14 @@ export class CoreEventEmitter extends EventEmitter<CoreEvents> {
 
   emitTelemetryTokenStorageType(event: TokenStorageInitializationEvent): void {
     this._emitOrQueue(CoreEvent.TelemetryTokenStorageType, event);
+  }
+
+  /**
+   * Notifies subscribers that the agent state has changed.
+   */
+  emitAgentStateChange(state: string): void {
+    const payload: AgentStateChangePayload = { state };
+    this._emitOrQueue(CoreEvent.AgentStateChange, payload);
   }
 }
 

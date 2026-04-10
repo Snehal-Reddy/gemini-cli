@@ -7,6 +7,12 @@ import * as net from 'node:net';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import {
+  coreEvents,
+  CoreEvent,
+  type OutputPayload,
+} from '@google/gemini-cli-core/src/utils/events.js';
+import type { IpcPayload } from './ipcProtocolTypes.js';
 
 export interface SessionMetadata {
   sessionId: string;
@@ -23,6 +29,10 @@ export class SessionIpcServer {
   private jsonPath: string;
   private sessionDir: string;
   private isListening: boolean = false;
+  private clients: Set<net.Socket> = new Set();
+
+  private onOutputBound = this.onOutput.bind(this);
+  private onStateChangeBound = this.onStateChange.bind(this);
 
   constructor(sessionId: string, projectPath: string) {
     this.sessionId = sessionId;
@@ -32,11 +42,17 @@ export class SessionIpcServer {
     this.jsonPath = path.join(this.sessionDir, `session-${sessionId}.json`);
 
     this.server = net.createServer((socket) => {
-      // Handle connections (to be implemented)
+      this.clients.add(socket);
+
+      socket.on('close', () => {
+        this.clients.delete(socket);
+      });
+
       socket.on('error', (err) => {
         // Handle socket errors gracefully
         // eslint-disable-next-line no-console
         console.error(`Socket error: ${err.message}`);
+        this.clients.delete(socket);
       });
     });
 
@@ -91,6 +107,11 @@ export class SessionIpcServer {
           await fs.writeFile(this.jsonPath, JSON.stringify(metadata, null, 2), {
             mode: 0o600,
           });
+
+          // Subscribe to core events
+          coreEvents.on(CoreEvent.Output, this.onOutputBound);
+          coreEvents.on(CoreEvent.AgentStateChange, this.onStateChangeBound);
+
           resolve();
         } catch (err) {
           await this.close();
@@ -100,7 +121,43 @@ export class SessionIpcServer {
     });
   }
 
+  broadcast(payload: IpcPayload): void {
+    const data = JSON.stringify(payload) + '\n';
+    for (const client of this.clients) {
+      if (!client.destroyed) {
+        client.write(data);
+      }
+    }
+  }
+
+  private onStateChange(payload: { state: string }): void {
+    this.broadcast({
+      type: 'STATE_CHANGE',
+      state: payload.state,
+    });
+  }
+
+  private onOutput(payload: OutputPayload): void {
+    const content =
+      typeof payload.chunk === 'string'
+        ? payload.chunk
+        : new TextDecoder().decode(payload.chunk);
+    this.broadcast({
+      type: 'OUTPUT',
+      source: payload.isStderr ? 'stderr' : 'agent',
+      content,
+    });
+  }
+
   async close(): Promise<void> {
+    coreEvents.off(CoreEvent.Output, this.onOutputBound);
+    coreEvents.off(CoreEvent.AgentStateChange, this.onStateChangeBound);
+
+    for (const client of this.clients) {
+      client.destroy();
+    }
+    this.clients.clear();
+
     if (this.isListening) {
       await new Promise<void>((resolve) => {
         this.server.close(() => resolve());

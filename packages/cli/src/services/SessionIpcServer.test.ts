@@ -172,4 +172,34 @@ describe('SessionIpcServer', () => {
       recentHistory: [{ role: 'user', content: 'hello' }],
     });
   });
+
+  it('calls cancelCurrentTask on the active AgentSession when a CANCEL_TASK command is received', async () => {
+    // Create a mock AgentSession
+     
+    const mockAgentSession = {
+      cancelCurrentTask: vi.fn(),
+    } as unknown as import('@google/gemini-cli-core/src/agent/agent-session.js').AgentSession;
+
+    server.setAgentSession(mockAgentSession);
+
+    await server.start();
+    const client = net.createConnection(sockPath);
+
+    // Wait for the client connection to be established
+    await new Promise<void>((resolve) => {
+      client.once('connect', () => resolve());
+    });
+
+    // Send a COMMAND payload with action CANCEL_TASK
+    client.write(
+      JSON.stringify({ type: 'COMMAND', action: 'CANCEL_TASK' }) + '\n',
+    );
+
+    // Wait a brief moment to allow the server to parse and process the message
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(mockAgentSession.cancelCurrentTask).toHaveBeenCalled();
+
+    client.end();
+  });
 });

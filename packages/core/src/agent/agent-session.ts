@@ -34,6 +34,11 @@ export class AgentSession implements AgentProtocol {
     return this._protocol.abort();
   }
 
+  cancelCurrentTask(): void {
+    // Keep AbortController internals inside packages/core by delegating to abort
+    this.abort().catch(() => {});
+  }
+
   get events(): readonly AgentEvent[] {
     return this._protocol.events;
   }

@@ -13,6 +13,7 @@ import {
   CoreEvent,
   type OutputPayload,
 } from '@google/gemini-cli-core/src/utils/events.js';
+import type { AgentSession } from '@google/gemini-cli-core/src/agent/agent-session.js';
 import type { IpcPayload } from './ipcProtocolTypes.js';
 
 export interface SessionMetadata {
@@ -44,6 +45,7 @@ export class SessionIpcServer extends EventEmitter {
   private isListening: boolean = false;
   private clients: Set<net.Socket> = new Set();
   private hydrationProvider?: HydrationDataProvider;
+  private activeAgentSession?: AgentSession;
 
   private onOutputBound = this.onOutput.bind(this);
   private onStateChangeBound = this.onStateChange.bind(this);
@@ -90,6 +92,9 @@ export class SessionIpcServer extends EventEmitter {
                 this.emit('PROVIDE_INPUT', parsed);
               } else if (parsed.type === 'COMMAND') {
                 this.emit('COMMAND', parsed);
+                if (parsed.action === 'CANCEL_TASK') {
+                  this.activeAgentSession?.cancelCurrentTask();
+                }
               }
             } catch {
               // Ignore parse errors from invalid input
@@ -114,6 +119,10 @@ export class SessionIpcServer extends EventEmitter {
       // eslint-disable-next-line no-console
       console.error(`Session IPC server error: ${err.message}`);
     });
+  }
+
+  setAgentSession(session: AgentSession): void {
+    this.activeAgentSession = session;
   }
 
   setHydrationProvider(provider: HydrationDataProvider): void {

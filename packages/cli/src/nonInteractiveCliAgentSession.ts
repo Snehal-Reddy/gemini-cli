@@ -47,6 +47,7 @@ import stripAnsi from 'strip-ansi';
 import { handleSlashCommand } from './nonInteractiveCliCommands.js';
 import { ConsolePatcher } from './ui/utils/ConsolePatcher.js';
 import { handleAtCommand } from './ui/hooks/atCommandProcessor.js';
+import { getActiveSessionIpcServer } from './services/SessionIpcServer.js';
 import { handleError, handleToolError } from './utils/errors.js';
 import { TextOutput } from './ui/utils/textOutput.js';
 
@@ -294,6 +295,12 @@ export async function runNonInteractive({
         config,
         promptId: prompt_id,
       });
+
+      // Register session with IPC server for remote cancellation
+      const ipcServer = getActiveSessionIpcServer();
+      if (ipcServer) {
+        ipcServer.setAgentSession(session);
+      }
 
       // Wire Ctrl+C to session abort
       abortSession = () => {

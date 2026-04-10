@@ -1,7 +1,12 @@
-import { spawn } from 'child_process';
-import * as fs from 'fs/promises';
-import * as path from 'path';
-import * as os from 'os';
+/**
+ * @license
+ * Copyright 2026 Google LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+import { spawn } from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import * as os from 'node:os';
 
 async function verify() {
   console.log('Starting CLI...');
@@ -21,16 +26,16 @@ async function verify() {
 
   // Wait for up to 30 seconds for the files to be created
   for (let i = 0; i < 60; i++) {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     try {
       const files = await fs.readdir(sessionDir);
-      sockFile = files.find(f => f.endsWith('.sock'));
-      jsonFile = files.find(f => f.endsWith('.json'));
+      sockFile = files.find((f) => f.endsWith('.sock'));
+      jsonFile = files.find((f) => f.endsWith('.json'));
       if (sockFile && jsonFile) {
         console.log(`\nFound session files: ${sockFile}, ${jsonFile}`);
         break;
       }
-    } catch (e: any) {
+    } catch {
       // dir might not exist yet
     }
   }
@@ -47,7 +52,7 @@ async function verify() {
   // Wait for files to be deleted
   let filesDeleted = false;
   for (let i = 0; i < 20; i++) {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     try {
       const files = await fs.readdir(sessionDir);
       if (!files.includes(sockFile) && !files.includes(jsonFile)) {
@@ -55,11 +60,16 @@ async function verify() {
         console.log('Session files were successfully deleted on exit.');
         break;
       }
-    } catch (e: any) {
-      if (e.code === 'ENOENT') {
-         filesDeleted = true;
-         console.log('Session directory deleted or files absent.');
-         break;
+    } catch (e: unknown) {
+      if (
+        typeof e === 'object' &&
+        e !== null &&
+        'code' in e &&
+        e.code === 'ENOENT'
+      ) {
+        filesDeleted = true;
+        console.log('Session directory deleted or files absent.');
+        break;
       }
     }
   }

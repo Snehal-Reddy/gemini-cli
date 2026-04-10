@@ -3,7 +3,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
-import type React from 'react';
+import * as React from 'react';
 import { act } from 'react';
 import { useMultiplexedInput } from './useMultiplexedInput.js';
 import { SessionIpcServer } from '../../services/SessionIpcServer.js';
@@ -16,7 +16,11 @@ import { Text } from 'ink';
 const DummyInput: React.FC<{ onSubmit: (text: string) => void }> = ({
   onSubmit,
 }) => {
-  const { shouldUnmount } = useMultiplexedInput(onSubmit);
+  const { shouldUnmount } = useMultiplexedInput(
+    onSubmit,
+    'Please enter something:',
+    true,
+  );
 
   if (shouldUnmount) {
     return <Text>Unmounted</Text>;
@@ -40,6 +44,9 @@ describe('useMultiplexedInput', () => {
 
   it('sets shouldUnmount to true and calls onSubmit when PROVIDE_INPUT is emitted', async () => {
     const onSubmit = vi.fn();
+
+    vi.spyOn(server, 'broadcast').mockImplementation(() => {});
+
     const { lastFrame } = await renderWithProviders(
       <DummyInput onSubmit={onSubmit} />,
       {},
@@ -47,6 +54,13 @@ describe('useMultiplexedInput', () => {
 
     // Initial render should say "Mounted"
     expect(lastFrame()).toContain('Mounted');
+
+    // Should have broadcasted ELICITATION_REQUEST
+    expect(server.broadcast).toHaveBeenCalledWith({
+      type: 'ELICITATION_REQUEST',
+      prompt: 'Please enter something:',
+      allowCancel: true,
+    });
 
     // Emit the event from the server
     act(() => {
@@ -68,5 +82,36 @@ describe('useMultiplexedInput', () => {
 
     // onSubmit should have been called with the remote content
     expect(onSubmit).toHaveBeenCalledWith('hello remote');
+  });
+
+  it('broadcasts STATE_CHANGE when submitted locally', async () => {
+    const onSubmit = vi.fn();
+    vi.spyOn(server, 'broadcast').mockImplementation(() => {});
+
+    // A dummy component to test local submission
+    const LocalSubmitDummy: React.FC<{ onSubmit: (text: string) => void }> = ({
+      onSubmit: propOnSubmit,
+    }) => {
+      const { submitWithBroadcast } = useMultiplexedInput(
+        propOnSubmit,
+        'Please enter something:',
+        true,
+      );
+
+      // Trigger it directly for testing
+      React.useEffect(() => {
+        submitWithBroadcast('local submit');
+      }, [submitWithBroadcast]);
+
+      return <Text>Mounted</Text>;
+    };
+
+    await renderWithProviders(<LocalSubmitDummy onSubmit={onSubmit} />, {});
+
+    expect(server.broadcast).toHaveBeenCalledWith({
+      type: 'STATE_CHANGE',
+      state: 'THINKING',
+    });
+    expect(onSubmit).toHaveBeenCalledWith('local submit');
   });
 });

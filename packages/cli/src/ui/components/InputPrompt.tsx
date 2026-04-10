@@ -92,6 +92,7 @@ import { useAlternateBuffer } from '../hooks/useAlternateBuffer.js';
 import { useIsHelpDismissKey } from '../utils/shortcutsHelp.js';
 import { useRepeatedKeyPress } from '../hooks/useRepeatedKeyPress.js';
 import { useKeyMatchers } from '../hooks/useKeyMatchers.js';
+import { useMultiplexedInput } from '../hooks/useMultiplexedInput.js';
 
 /**
  * Returns if the terminal can be trusted to handle paste events atomically
@@ -275,6 +276,13 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       },
       onReset: () => setShowEscapePrompt(false),
     });
+
+  const { shouldUnmount, submitWithBroadcast } = useMultiplexedInput(
+    onSubmit,
+    placeholder,
+    true,
+  );
+
   const [recentUnsafePasteTime, setRecentUnsafePasteTime] = useState<
     number | null
   >(null);
@@ -389,13 +397,13 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
       // Clear the buffer *before* calling onSubmit to prevent potential re-submission
       // if onSubmit triggers a re-render while the buffer still holds the old value.
       buffer.setText('');
-      onSubmit(processedValue);
+      submitWithBroadcast(processedValue);
       resetCompletionState();
       resetReverseSearchCompletionState();
     },
     [
       buffer,
-      onSubmit,
+      submitWithBroadcast,
       resetCompletionState,
       shellModeActive,
       shellHistory,
@@ -1758,6 +1766,10 @@ export const InputPrompt: React.FC<InputPromptProps> = ({
     isShellFocused && !isEmbeddedShellFocused
       ? (statusColor ?? theme.ui.focus)
       : theme.border.default;
+
+  if (shouldUnmount) {
+    return null;
+  }
 
   return (
     <>

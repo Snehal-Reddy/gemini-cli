@@ -3,16 +3,28 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { getActiveSessionIpcServer } from '../../services/SessionIpcServer.js';
 import type { ProvideInputPayload } from '../../services/ipcProtocolTypes.js';
 
-export function useMultiplexedInput(onSubmit: (text: string) => void) {
+export function useMultiplexedInput(
+  onSubmit: (text: string) => void,
+  promptText?: string,
+  allowCancel: boolean = true,
+) {
   const [shouldUnmount, setShouldUnmount] = useState(false);
 
   useEffect(() => {
     const server = getActiveSessionIpcServer();
     if (!server) return;
+
+    if (promptText) {
+      server.broadcast({
+        type: 'ELICITATION_REQUEST',
+        prompt: promptText,
+        allowCancel,
+      });
+    }
 
     const handleProvideInput = (payload: ProvideInputPayload) => {
       setShouldUnmount(true);
@@ -29,7 +41,21 @@ export function useMultiplexedInput(onSubmit: (text: string) => void) {
     return () => {
       server.off('PROVIDE_INPUT', handleProvideInput);
     };
-  }, [onSubmit]);
+  }, [onSubmit, promptText, allowCancel]);
 
-  return { shouldUnmount };
+  const submitWithBroadcast = useCallback(
+    (text: string) => {
+      const server = getActiveSessionIpcServer();
+      if (server) {
+        server.broadcast({
+          type: 'STATE_CHANGE',
+          state: 'THINKING',
+        });
+      }
+      onSubmit(text);
+    },
+    [onSubmit],
+  );
+
+  return { shouldUnmount, submitWithBroadcast };
 }

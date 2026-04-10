@@ -7,6 +7,7 @@ import * as net from 'node:net';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { EventEmitter } from 'node:events';
 import {
   coreEvents,
   CoreEvent,
@@ -27,7 +28,13 @@ export interface HydrationDataProvider {
   getRecentHistory(): Array<{ role: string; content: string }>;
 }
 
-export class SessionIpcServer {
+let activeSessionIpcServer: SessionIpcServer | undefined;
+
+export function getActiveSessionIpcServer(): SessionIpcServer | undefined {
+  return activeSessionIpcServer;
+}
+
+export class SessionIpcServer extends EventEmitter {
   private server: net.Server;
   private sessionId: string;
   private projectPath: string;
@@ -46,12 +53,15 @@ export class SessionIpcServer {
     projectPath: string,
     hydrationProvider?: HydrationDataProvider,
   ) {
+    super();
     this.sessionId = sessionId;
     this.projectPath = projectPath;
     this.hydrationProvider = hydrationProvider;
     this.sessionDir = path.join(os.homedir(), '.gemini', 'sessions');
     this.sockPath = path.join(this.sessionDir, `session-${sessionId}.sock`);
     this.jsonPath = path.join(this.sessionDir, `session-${sessionId}.json`);
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    activeSessionIpcServer = this;
 
     this.server = net.createServer((socket) => {
       this.clients.add(socket);
@@ -64,6 +74,29 @@ export class SessionIpcServer {
         recentHistory: this.hydrationProvider?.getRecentHistory() ?? [],
       };
       socket.write(JSON.stringify(payload) + '\n');
+
+      let buffer = '';
+      socket.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) {
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+              const parsed = JSON.parse(line) as IpcPayload;
+              this.emit('message', parsed, socket);
+              if (parsed.type === 'PROVIDE_INPUT') {
+                this.emit('PROVIDE_INPUT', parsed);
+              } else if (parsed.type === 'COMMAND') {
+                this.emit('COMMAND', parsed);
+              }
+            } catch {
+              // Ignore parse errors from invalid input
+            }
+          }
+        }
+      });
 
       socket.on('close', () => {
         this.clients.delete(socket);

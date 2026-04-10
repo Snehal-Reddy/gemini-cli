@@ -83,7 +83,8 @@ describe('SessionIpcServer', () => {
         buffer = lines.pop() || '';
         received.push(...lines);
 
-        if (received.length === 2) {
+        // 1 hydration + 2 events
+        if (received.length === 3) {
           resolve(received);
         }
       });
@@ -104,19 +105,71 @@ describe('SessionIpcServer', () => {
     const receivedLines = await dataPromise;
     client.end();
 
-    expect(receivedLines).toHaveLength(2);
+    expect(receivedLines).toHaveLength(3);
 
-    const stateChangeObj = JSON.parse(receivedLines[0]);
+    const hydrationObj = JSON.parse(receivedLines[0]);
+    expect(hydrationObj).toEqual({
+      type: 'HYDRATION_SYNC',
+      state: 'STARTING',
+      goalSummary: '',
+      recentHistory: [],
+    });
+
+    const stateChangeObj = JSON.parse(receivedLines[1]);
     expect(stateChangeObj).toEqual({
       type: 'STATE_CHANGE',
       state: 'RUNNING',
     });
 
-    const outputObj = JSON.parse(receivedLines[1]);
+    const outputObj = JSON.parse(receivedLines[2]);
     expect(outputObj).toEqual({
       type: 'OUTPUT',
       source: 'agent',
       content: 'Applying fix to auth.ts...',
+    });
+  });
+
+  it('sends HYDRATION_SYNC with data from HydrationDataProvider when a client connects', async () => {
+    server.setHydrationProvider({
+      getState: () => 'WAITING_FOR_INPUT',
+      getGoalSummary: () => 'Fix auth bug',
+      getRecentHistory: () => [{ role: 'user', content: 'hello' }],
+    });
+
+    await server.start();
+
+    const client = net.createConnection(sockPath);
+
+    const dataPromise = new Promise<string[]>((resolve) => {
+      const received: string[] = [];
+      let buffer = '';
+      client.on('data', (data) => {
+        buffer += data.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        received.push(...lines);
+
+        if (received.length === 1) {
+          resolve(received);
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => {
+      client.once('connect', () => resolve());
+    });
+
+    const receivedLines = await dataPromise;
+    client.end();
+
+    expect(receivedLines).toHaveLength(1);
+
+    const hydrationObj = JSON.parse(receivedLines[0]);
+    expect(hydrationObj).toEqual({
+      type: 'HYDRATION_SYNC',
+      state: 'WAITING_FOR_INPUT',
+      goalSummary: 'Fix auth bug',
+      recentHistory: [{ role: 'user', content: 'hello' }],
     });
   });
 });

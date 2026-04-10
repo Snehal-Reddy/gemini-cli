@@ -21,6 +21,12 @@ export interface SessionMetadata {
   startedAt: string;
 }
 
+export interface HydrationDataProvider {
+  getState(): string;
+  getGoalSummary(): string;
+  getRecentHistory(): Array<{ role: string; content: string }>;
+}
+
 export class SessionIpcServer {
   private server: net.Server;
   private sessionId: string;
@@ -30,19 +36,34 @@ export class SessionIpcServer {
   private sessionDir: string;
   private isListening: boolean = false;
   private clients: Set<net.Socket> = new Set();
+  private hydrationProvider?: HydrationDataProvider;
 
   private onOutputBound = this.onOutput.bind(this);
   private onStateChangeBound = this.onStateChange.bind(this);
 
-  constructor(sessionId: string, projectPath: string) {
+  constructor(
+    sessionId: string,
+    projectPath: string,
+    hydrationProvider?: HydrationDataProvider,
+  ) {
     this.sessionId = sessionId;
     this.projectPath = projectPath;
+    this.hydrationProvider = hydrationProvider;
     this.sessionDir = path.join(os.homedir(), '.gemini', 'sessions');
     this.sockPath = path.join(this.sessionDir, `session-${sessionId}.sock`);
     this.jsonPath = path.join(this.sessionDir, `session-${sessionId}.json`);
 
     this.server = net.createServer((socket) => {
       this.clients.add(socket);
+
+      // Send HYDRATION_SYNC payload immediately on connection
+      const payload: IpcPayload = {
+        type: 'HYDRATION_SYNC',
+        state: this.hydrationProvider?.getState() ?? 'STARTING',
+        goalSummary: this.hydrationProvider?.getGoalSummary() ?? '',
+        recentHistory: this.hydrationProvider?.getRecentHistory() ?? [],
+      };
+      socket.write(JSON.stringify(payload) + '\n');
 
       socket.on('close', () => {
         this.clients.delete(socket);
@@ -60,6 +81,10 @@ export class SessionIpcServer {
       // eslint-disable-next-line no-console
       console.error(`Session IPC server error: ${err.message}`);
     });
+  }
+
+  setHydrationProvider(provider: HydrationDataProvider): void {
+    this.hydrationProvider = provider;
   }
 
   async start(): Promise<void> {

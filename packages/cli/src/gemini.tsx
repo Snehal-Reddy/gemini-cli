@@ -71,6 +71,7 @@ import {
   cleanupToolOutputFiles,
   cleanupExpiredSessions,
 } from './utils/sessionCleanup.js';
+import { SessionIpcServer } from './services/SessionIpcServer.js';
 import {
   initializeApp,
   type InitializationResult,
@@ -320,6 +321,13 @@ export async function main() {
   const argv = await argvPromise;
 
   const { sessionId, resumedSessionData } = await resolveSessionId(argv.resume);
+
+  // Initialize UDS server for Session Manager IPC
+  const sessionIpcServer = new SessionIpcServer(sessionId, process.cwd());
+  await sessionIpcServer.start();
+  registerCleanup(async () => {
+    await sessionIpcServer.close();
+  });
 
   if (
     (argv.allowedTools && argv.allowedTools.length > 0) ||

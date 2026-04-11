@@ -300,6 +300,23 @@ export async function runNonInteractive({
       const ipcServer = getActiveSessionIpcServer();
       if (ipcServer) {
         ipcServer.setAgentSession(session);
+        ipcServer.setHydrationProvider({
+          getState: () => 'RUNNING',
+          getGoalSummary: () => input,
+          getRecentHistory: () => {
+            const history =
+              resumedSessionData?.conversation.messages
+                .filter((m) => m.type === 'user' || m.type === 'gemini')
+                .map((m) => ({
+                  role: m.type === 'user' ? 'user' : 'agent',
+                  content:
+                    typeof m.content === 'string'
+                      ? m.content
+                      : JSON.stringify(m.content) || '',
+                })) || [];
+            return [...history, { role: 'user', content: input }];
+          },
+        });
       }
 
       // Wire Ctrl+C to session abort

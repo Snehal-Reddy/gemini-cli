@@ -96,6 +96,7 @@ import {
 import { validateAuthMethod } from '../config/auth.js';
 import process from 'node:process';
 import { useHistory } from './hooks/useHistoryManager.js';
+import { getActiveSessionIpcServer } from '../services/SessionIpcServer.js';
 import { useMemoryMonitor } from './hooks/useMemoryMonitor.js';
 import { useThemeCommand } from './hooks/useThemeCommand.js';
 import { useAuthCommand } from './auth/useAuth.js';
@@ -260,6 +261,7 @@ export const AppContainer = (props: AppContainerProps) => {
     initializationResult.themeError,
   );
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+
   const [embeddedShellFocused, setEmbeddedShellFocused] = useState(false);
   const [showDebugProfiler, setShowDebugProfiler] = useState(false);
   const [customDialog, setCustomDialog] = useState<React.ReactNode | null>(
@@ -1235,6 +1237,72 @@ Logging in with Google... Restarting Gemini CLI to continue.
     dismissBackgroundTask,
     retryStatus,
   } = activeStream;
+
+  useEffect(() => {
+    const ipcServer = getActiveSessionIpcServer();
+    if (ipcServer) {
+      const derivedState =
+        isProcessing || streamingState !== StreamingState.Idle
+          ? 'RUNNING'
+          : 'WAITING_FOR_INPUT';
+
+      ipcServer.setHydrationProvider({
+        getState: () => derivedState,
+        getGoalSummary: () => {
+          const userMsgs = historyManager.history.filter(
+            (h) => h.type === 'user',
+          );
+          if (userMsgs.length > 0) {
+            return userMsgs[userMsgs.length - 1].text || '';
+          }
+          if (resumedSessionData) {
+            const resumedMsgs = resumedSessionData.conversation.messages.filter(
+              (m) => m.type === 'user',
+            );
+            if (resumedMsgs.length > 0) {
+              const lastMsg = resumedMsgs[resumedMsgs.length - 1];
+              return typeof lastMsg.content === 'string'
+                ? lastMsg.content
+                : JSON.stringify(lastMsg.content) || '';
+            }
+          }
+          return '';
+        },
+        getRecentHistory: () => {
+          const historyItems = historyManager.history.filter(
+            (h) =>
+              h.type === 'user' ||
+              h.type === 'gemini' ||
+              h.type === 'gemini_content',
+          );
+          if (historyItems.length > 0) {
+            return historyItems.map((h) => ({
+              role: h.type === 'user' ? 'user' : 'agent',
+              content: h.text || '',
+            }));
+          }
+          if (resumedSessionData) {
+            return resumedSessionData.conversation.messages
+              .filter((m) => m.type === 'user' || m.type === 'gemini')
+              .map((m) => ({
+                role: m.type === 'user' ? 'user' : 'agent',
+                content:
+                  typeof m.content === 'string'
+                    ? m.content
+                    : JSON.stringify(m.content) || '',
+              }));
+          }
+          return [];
+        },
+      });
+      coreEvents.emitAgentStateChange(derivedState);
+    }
+  }, [
+    historyManager.history,
+    isProcessing,
+    streamingState,
+    resumedSessionData,
+  ]);
 
   const pendingHistoryItems = useMemo(
     () => [...pendingSlashCommandHistoryItems, ...pendingGeminiHistoryItems],

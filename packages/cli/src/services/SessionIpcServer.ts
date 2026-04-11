@@ -11,9 +11,8 @@ import { EventEmitter } from 'node:events';
 import {
   coreEvents,
   CoreEvent,
-  type OutputPayload,
-} from '@google/gemini-cli-core/src/utils/events.js';
-import type { AgentSession } from '@google/gemini-cli-core/src/agent/agent-session.js';
+  type AgentSession,
+} from '@google/gemini-cli-core';
 import type { IpcPayload } from './ipcProtocolTypes.js';
 
 export interface SessionMetadata {
@@ -44,10 +43,10 @@ export class SessionIpcServer extends EventEmitter {
   private sessionDir: string;
   private isListening: boolean = false;
   private clients: Set<net.Socket> = new Set();
+  private unhydratedClients: Set<net.Socket> = new Set();
   private hydrationProvider?: HydrationDataProvider;
   private activeAgentSession?: AgentSession;
 
-  private onOutputBound = this.onOutput.bind(this);
   private onStateChangeBound = this.onStateChange.bind(this);
 
   constructor(
@@ -68,14 +67,11 @@ export class SessionIpcServer extends EventEmitter {
     this.server = net.createServer((socket) => {
       this.clients.add(socket);
 
-      // Send HYDRATION_SYNC payload immediately on connection
-      const payload: IpcPayload = {
-        type: 'HYDRATION_SYNC',
-        state: this.hydrationProvider?.getState() ?? 'STARTING',
-        goalSummary: this.hydrationProvider?.getGoalSummary() ?? '',
-        recentHistory: this.hydrationProvider?.getRecentHistory() ?? [],
-      };
-      socket.write(JSON.stringify(payload) + '\n');
+      if (this.hydrationProvider) {
+        this.sendHydration(socket);
+      } else {
+        this.unhydratedClients.add(socket);
+      }
 
       let buffer = '';
       socket.on('data', (data) => {
@@ -105,6 +101,7 @@ export class SessionIpcServer extends EventEmitter {
 
       socket.on('close', () => {
         this.clients.delete(socket);
+        this.unhydratedClients.delete(socket);
       });
 
       socket.on('error', (err) => {
@@ -112,6 +109,7 @@ export class SessionIpcServer extends EventEmitter {
         // eslint-disable-next-line no-console
         console.error(`Socket error: ${err.message}`);
         this.clients.delete(socket);
+        this.unhydratedClients.delete(socket);
       });
     });
 
@@ -121,12 +119,31 @@ export class SessionIpcServer extends EventEmitter {
     });
   }
 
+  private sendHydration(socket: net.Socket): void {
+    if (!this.hydrationProvider) return;
+    const payload: IpcPayload = {
+      type: 'HYDRATION_SYNC',
+      state: this.hydrationProvider.getState(),
+      goalSummary: this.hydrationProvider.getGoalSummary(),
+      recentHistory: this.hydrationProvider.getRecentHistory(),
+    };
+    socket.write(JSON.stringify(payload) + '\n');
+  }
+
   setAgentSession(session: AgentSession): void {
     this.activeAgentSession = session;
   }
 
   setHydrationProvider(provider: HydrationDataProvider): void {
     this.hydrationProvider = provider;
+
+    // Hydrate any clients that connected before the provider was ready
+    for (const socket of this.unhydratedClients) {
+      if (!socket.destroyed) {
+        this.sendHydration(socket);
+      }
+    }
+    this.unhydratedClients.clear();
   }
 
   async start(): Promise<void> {
@@ -176,7 +193,6 @@ export class SessionIpcServer extends EventEmitter {
           });
 
           // Subscribe to core events
-          coreEvents.on(CoreEvent.Output, this.onOutputBound);
           coreEvents.on(CoreEvent.AgentStateChange, this.onStateChangeBound);
 
           resolve();
@@ -191,7 +207,7 @@ export class SessionIpcServer extends EventEmitter {
   broadcast(payload: IpcPayload): void {
     const data = JSON.stringify(payload) + '\n';
     for (const client of this.clients) {
-      if (!client.destroyed) {
+      if (!client.destroyed && !this.unhydratedClients.has(client)) {
         client.write(data);
       }
     }
@@ -204,20 +220,7 @@ export class SessionIpcServer extends EventEmitter {
     });
   }
 
-  private onOutput(payload: OutputPayload): void {
-    const content =
-      typeof payload.chunk === 'string'
-        ? payload.chunk
-        : new TextDecoder().decode(payload.chunk);
-    this.broadcast({
-      type: 'OUTPUT',
-      source: payload.isStderr ? 'stderr' : 'agent',
-      content,
-    });
-  }
-
   async close(): Promise<void> {
-    coreEvents.off(CoreEvent.Output, this.onOutputBound);
     coreEvents.off(CoreEvent.AgentStateChange, this.onStateChangeBound);
 
     for (const client of this.clients) {

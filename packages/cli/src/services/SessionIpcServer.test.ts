@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as fs from 'node:fs/promises';
 import * as net from 'node:net';
 import { SessionIpcServer } from './SessionIpcServer.js';
-import { coreEvents } from '@google/gemini-cli-core/src/utils/events.js';
+import { coreEvents } from '@google/gemini-cli-core';
 
 describe('SessionIpcServer', () => {
   const sessionId = 'test-session-id';
@@ -67,7 +67,12 @@ describe('SessionIpcServer', () => {
     await expect(fs.stat(jsonPath)).rejects.toThrow('ENOENT');
   });
 
-  it('broadcasts STATE_CHANGE and OUTPUT events to connected clients', async () => {
+  it('broadcasts STATE_CHANGE events to connected clients', async () => {
+    server.setHydrationProvider({
+      getState: () => 'STARTING',
+      getGoalSummary: () => '',
+      getRecentHistory: () => [],
+    });
     await server.start();
 
     const client = net.createConnection(sockPath);
@@ -83,8 +88,8 @@ describe('SessionIpcServer', () => {
         buffer = lines.pop() || '';
         received.push(...lines);
 
-        // 1 hydration + 2 events
-        if (received.length === 3) {
+        // 1 hydration + 1 state change
+        if (received.length >= 2) {
           resolve(received);
         }
       });
@@ -100,12 +105,11 @@ describe('SessionIpcServer', () => {
 
     // Emit events via coreEvents
     coreEvents.emitAgentStateChange('RUNNING');
-    coreEvents.emitOutput(false, 'Applying fix to auth.ts...');
 
     const receivedLines = await dataPromise;
     client.end();
 
-    expect(receivedLines).toHaveLength(3);
+    expect(receivedLines).toHaveLength(2);
 
     const hydrationObj = JSON.parse(receivedLines[0]);
     expect(hydrationObj).toEqual({
@@ -119,13 +123,6 @@ describe('SessionIpcServer', () => {
     expect(stateChangeObj).toEqual({
       type: 'STATE_CHANGE',
       state: 'RUNNING',
-    });
-
-    const outputObj = JSON.parse(receivedLines[2]);
-    expect(outputObj).toEqual({
-      type: 'OUTPUT',
-      source: 'agent',
-      content: 'Applying fix to auth.ts...',
     });
   });
 
@@ -175,7 +172,7 @@ describe('SessionIpcServer', () => {
 
   it('calls cancelCurrentTask on the active AgentSession when a CANCEL_TASK command is received', async () => {
     // Create a mock AgentSession
-     
+
     const mockAgentSession = {
       cancelCurrentTask: vi.fn(),
     } as unknown as import('@google/gemini-cli-core/src/agent/agent-session.js').AgentSession;

@@ -7,6 +7,7 @@
 import { useState, useRef, useCallback, useMemo } from 'react';
 import type { HistoryItem } from '../types.js';
 import type { ChatRecordingService } from '@google/gemini-cli-core/src/services/chatRecordingService.js';
+import { getActiveSessionIpcServer } from '../../services/SessionIpcServer.js';
 
 // Type for the updater function passed to updateHistoryItem
 type HistoryItemUpdater = (
@@ -71,6 +72,8 @@ export function useHistory({
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
       const newItem: HistoryItem = { ...itemData, id } as HistoryItem;
 
+      let isDuplicate = false;
+
       setHistory((prevHistory) => {
         if (prevHistory.length > 0) {
           const lastItem = prevHistory[prevHistory.length - 1];
@@ -80,15 +83,33 @@ export function useHistory({
             newItem.type === 'user' &&
             lastItem.text === newItem.text
           ) {
+            isDuplicate = true;
             return prevHistory; // Don't add the duplicate
           }
         }
         return [...prevHistory, newItem];
       });
 
+      if (!isDuplicate && !isResuming) {
+        if (
+          itemData.type === 'user' ||
+          itemData.type === 'gemini' ||
+          itemData.type === 'gemini_content'
+        ) {
+          const ipcServer = getActiveSessionIpcServer();
+          if (ipcServer && itemData.text) {
+            ipcServer.broadcast({
+              type: 'OUTPUT',
+              source: itemData.type === 'user' ? 'user' : 'agent',
+              content: itemData.text,
+            });
+          }
+        }
+      }
+
       // Record UI-specific messages, but don't do it if we're actually loading
       // an existing session.
-      if (!isResuming && chatRecordingService) {
+      if (!isResuming && chatRecordingService && !isDuplicate) {
         switch (itemData.type) {
           case 'compression':
           case 'info':

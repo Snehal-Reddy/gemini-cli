@@ -1249,22 +1249,25 @@ Logging in with Google... Restarting Gemini CLI to continue.
       ipcServer.setHydrationProvider({
         getState: () => derivedState,
         getGoalSummary: () => {
-          const userMsgs = historyManager.history.filter(
-            (h) => h.type === 'user',
-          );
-          if (userMsgs.length > 0) {
-            return userMsgs[userMsgs.length - 1].text || '';
+          if (resumedSessionData?.conversation.summary) {
+            return resumedSessionData.conversation.summary;
           }
           if (resumedSessionData) {
             const resumedMsgs = resumedSessionData.conversation.messages.filter(
               (m) => m.type === 'user',
             );
             if (resumedMsgs.length > 0) {
-              const lastMsg = resumedMsgs[resumedMsgs.length - 1];
-              return typeof lastMsg.content === 'string'
-                ? lastMsg.content
-                : JSON.stringify(lastMsg.content) || '';
+              const firstMsg = resumedMsgs[0];
+              return typeof firstMsg.content === 'string'
+                ? firstMsg.content
+                : JSON.stringify(firstMsg.content) || '';
             }
+          }
+          const userMsgs = historyManager.history.filter(
+            (h) => h.type === 'user',
+          );
+          if (userMsgs.length > 0) {
+            return userMsgs[0].text || '';
           }
           return '';
         },

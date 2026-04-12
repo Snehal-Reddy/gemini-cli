@@ -302,7 +302,24 @@ export async function runNonInteractive({
         ipcServer.setAgentSession(session);
         ipcServer.setHydrationProvider({
           getState: () => 'RUNNING',
-          getGoalSummary: () => input,
+          getGoalSummary: () => {
+            if (resumedSessionData?.conversation.summary) {
+              return resumedSessionData.conversation.summary;
+            }
+            if (resumedSessionData) {
+              const resumedMsgs =
+                resumedSessionData.conversation.messages.filter(
+                  (m) => m.type === 'user',
+                );
+              if (resumedMsgs.length > 0) {
+                const firstMsg = resumedMsgs[0];
+                return typeof firstMsg.content === 'string'
+                  ? firstMsg.content
+                  : JSON.stringify(firstMsg.content) || '';
+              }
+            }
+            return input;
+          },
           getRecentHistory: () => {
             const history =
               resumedSessionData?.conversation.messages

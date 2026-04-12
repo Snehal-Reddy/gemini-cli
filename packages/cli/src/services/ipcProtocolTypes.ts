@@ -14,6 +14,7 @@ export interface HydrationSyncPayload {
 export interface StateChangePayload {
   type: 'STATE_CHANGE';
   state: string;
+  goalSummary?: string;
 }
 
 export interface OutputPayload {

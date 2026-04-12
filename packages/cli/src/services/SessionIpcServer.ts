@@ -217,6 +217,9 @@ export class SessionIpcServer extends EventEmitter {
     this.broadcast({
       type: 'STATE_CHANGE',
       state: payload.state,
+      ...(this.hydrationProvider && {
+        goalSummary: this.hydrationProvider.getGoalSummary(),
+      }),
     });
   }
 

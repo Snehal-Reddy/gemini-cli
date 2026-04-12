@@ -123,6 +123,7 @@ describe('SessionIpcServer', () => {
     expect(stateChangeObj).toEqual({
       type: 'STATE_CHANGE',
       state: 'RUNNING',
+      goalSummary: '',
     });
   });
 

@@ -153,8 +153,92 @@ When the Gemini CLI pauses for user input (e.g., waiting on `stdin`), it uses an
   permissions (`0600`), ensuring only processes owned by the same user can
   connect.
 - **Portability**: UDS avoids port exhaustion and port-collision issues that
-  HTTP/WebSocket servers might encounter when running 15+ sessions. ix Domain
-  Sockets are created with restricted file permissions (`0600`), ensuring only
-  processes owned by the same user can connect.
-- **Portability**: UDS avoids port exhaustion and port-collision issues that
   HTTP/WebSocket servers might encounter when running 15+ sessions.
+
+## 6. Tool Confirmations & `ask_user` Polling
+
+When the Gemini CLI encounters a tool execution that requires manual approval
+(e.g. running a destructive shell command) or triggers an `ask_user`
+interaction, the state transitions to `WAITING_FOR_CONFIRMATION`.
+
+### 6.1 Confirmation Payloads (CLI -> Manager)
+
+During this state, the CLI broadcasts an optional `confirmation` property inside
+both `HYDRATION_SYNC` and `STATE_CHANGE` payloads.
+
+**Example `STATE_CHANGE` with Confirmation:**
+
+```json
+{
+  "type": "STATE_CHANGE",
+  "state": "WAITING_FOR_CONFIRMATION",
+  "goalSummary": "Executing a shell command",
+  "confirmation": {
+    "callId": "tool-call-123",
+    "details": {
+      "type": "shell",
+      "command": "rm -rf /dist",
+      "description": "Deleting dist folder"
+    }
+  }
+}
+```
+
+The `details` object is polymorphic. A standard policy approval will just
+include context about the execution, whereas an `ask_user` payload will include
+a complex schema of questions.
+
+**Example `ask_user` Details:**
+
+```json
+"details": {
+  "type": "ask_user",
+  "questions": [
+    {
+      "question": "Which database should we use?",
+      "header": "Database",
+      "type": "choice",
+      "multiSelect": false,
+      "options": [
+        { "label": "Postgres", "description": "Local db" },
+        { "label": "Sqlite", "description": "File based" }
+      ]
+    }
+  ]
+}
+```
+
+### 6.2 Providing the Confirmation (Manager -> CLI)
+
+To unblock the agent, the Session Manager must send a `PROVIDE_CONFIRMATION`
+payload containing the `callId` from the broadcasted details and an `outcome`
+(`"allow"`, `"deny"`, or `"cancel"`).
+
+**Example Security Policy Approval:**
+
+```json
+{
+  "type": "PROVIDE_CONFIRMATION",
+  "callId": "tool-call-123",
+  "outcome": "allow"
+}
+```
+
+If responding to an `ask_user` prompt, the payload must include the user's
+mapped answers in the optional `payload.answers` dictionary. The keys of the
+dictionary are the array indices of the questions provided in the details.
+
+**Example `ask_user` Response:**
+
+```json
+{
+  "type": "PROVIDE_CONFIRMATION",
+  "callId": "tool-call-456",
+  "outcome": "allow",
+  "payload": {
+    "answers": {
+      "0": "Postgres"
+    }
+  }
+}
+```

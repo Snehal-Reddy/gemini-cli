@@ -12,6 +12,7 @@ import {
   coreEvents,
   CoreEvent,
   type AgentSession,
+  type SerializableConfirmationDetails,
 } from '@google/gemini-cli-core';
 import type { IpcPayload } from './ipcProtocolTypes.js';
 
@@ -26,6 +27,9 @@ export interface HydrationDataProvider {
   getState(): string;
   getGoalSummary(): string;
   getRecentHistory(): Array<{ role: string; content: string }>;
+  getConfirmationDetails?():
+    | { callId: string; details: SerializableConfirmationDetails }
+    | undefined;
 }
 
 let activeSessionIpcServer: SessionIpcServer | undefined;
@@ -121,11 +125,13 @@ export class SessionIpcServer extends EventEmitter {
 
   private sendHydration(socket: net.Socket): void {
     if (!this.hydrationProvider) return;
+    const confirmation = this.hydrationProvider.getConfirmationDetails?.();
     const payload: IpcPayload = {
       type: 'HYDRATION_SYNC',
       state: this.hydrationProvider.getState(),
       goalSummary: this.hydrationProvider.getGoalSummary(),
       recentHistory: this.hydrationProvider.getRecentHistory(),
+      ...(confirmation && { confirmation }),
     };
     socket.write(JSON.stringify(payload) + '\n');
   }
@@ -214,12 +220,14 @@ export class SessionIpcServer extends EventEmitter {
   }
 
   private onStateChange(payload: { state: string }): void {
+    const confirmation = this.hydrationProvider?.getConfirmationDetails?.();
     this.broadcast({
       type: 'STATE_CHANGE',
       state: payload.state,
       ...(this.hydrationProvider && {
         goalSummary: this.hydrationProvider.getGoalSummary(),
       }),
+      ...(confirmation && { confirmation }),
     });
   }
 

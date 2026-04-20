@@ -92,6 +92,23 @@ export function isToolAwaitingConfirmation(
     );
 }
 
+export function getConfirmingToolState(
+  pendingHistoryItems: HistoryItemWithoutId[],
+):
+  | { group: HistoryItemToolGroup; tool: IndividualToolCallDisplay }
+  | undefined {
+  for (const item of pendingHistoryItems) {
+    if (item.type === 'tool_group') {
+      for (const tool of item.tools) {
+        if (tool.status === CoreToolCallStatus.AwaitingApproval) {
+          return { group: item, tool };
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 export function getAllToolCalls(
   historyItems: HistoryItemWithoutId[],
 ): IndividualToolCallDisplay[] {

@@ -11,6 +11,7 @@ import {
   useCallback,
   useState,
   useEffect,
+  useRef,
 } from 'react';
 import {
   IdeClient,
@@ -22,6 +23,8 @@ import {
   debugLogger,
 } from '@google/gemini-cli-core';
 import type { IndividualToolCallDisplay } from '../types.js';
+import { getActiveSessionIpcServer } from '../../services/SessionIpcServer.js';
+import type { ProvideConfirmationPayload } from '../../services/ipcProtocolTypes.js';
 
 type LegacyConfirmationDetails = SerializableConfirmationDetails & {
   onConfirm: (
@@ -177,6 +180,30 @@ export const ToolActionsProvider: React.FC<ToolActionsProviderProps> = (
     },
     [confirm],
   );
+
+  const confirmRef = useRef(confirm);
+  useEffect(() => {
+    confirmRef.current = confirm;
+  }, [confirm]);
+
+  useEffect(() => {
+    const server = getActiveSessionIpcServer();
+    if (!server) return;
+
+    const handler = (payload: ProvideConfirmationPayload) => {
+      const { callId, outcome, payload: confirmationPayload } = payload;
+      const mappedOutcome =
+        outcome === 'allow'
+          ? ToolConfirmationOutcome.ProceedOnce
+          : ToolConfirmationOutcome.Cancel;
+      void confirmRef.current(callId, mappedOutcome, confirmationPayload);
+    };
+
+    server.on('PROVIDE_CONFIRMATION', handler);
+    return () => {
+      server.off('PROVIDE_CONFIRMATION', handler);
+    };
+  }, []);
 
   return (
     <ToolActionsContext.Provider

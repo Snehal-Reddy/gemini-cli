@@ -186,6 +186,7 @@ import {
   getLastTurnToolCallIds,
   isToolExecuting,
   isToolAwaitingConfirmation,
+  getConfirmingToolState,
   getAllToolCalls,
 } from './utils/historyUtils.js';
 
@@ -1238,11 +1239,23 @@ Logging in with Google... Restarting Gemini CLI to continue.
     retryStatus,
   } = activeStream;
 
+  const pendingHistoryItems = useMemo(
+    () => [...pendingSlashCommandHistoryItems, ...pendingGeminiHistoryItems],
+    [pendingSlashCommandHistoryItems, pendingGeminiHistoryItems],
+  );
+
+  const confirmingToolState = getConfirmingToolState(pendingHistoryItems);
+  const confirmingCallId = confirmingToolState?.tool.callId;
+
+  const confirmationRef = useRef(confirmingToolState);
+  confirmationRef.current = confirmingToolState;
+
   useEffect(() => {
     const ipcServer = getActiveSessionIpcServer();
     if (ipcServer) {
-      const derivedState =
-        isProcessing || streamingState !== StreamingState.Idle
+      const derivedState = confirmingCallId
+        ? 'WAITING_FOR_CONFIRMATION'
+        : isProcessing || streamingState !== StreamingState.Idle
           ? 'RUNNING'
           : 'WAITING_FOR_INPUT';
 
@@ -1297,6 +1310,11 @@ Logging in with Google... Restarting Gemini CLI to continue.
           }
           return [];
         },
+        getConfirmationDetails: () => {
+          const callId = confirmationRef.current?.tool.callId;
+          const details = confirmationRef.current?.tool.confirmationDetails;
+          return callId && details ? { callId, details } : undefined;
+        },
       });
       coreEvents.emitAgentStateChange(derivedState);
     }
@@ -1305,12 +1323,8 @@ Logging in with Google... Restarting Gemini CLI to continue.
     isProcessing,
     streamingState,
     resumedSessionData,
+    confirmingCallId,
   ]);
-
-  const pendingHistoryItems = useMemo(
-    () => [...pendingSlashCommandHistoryItems, ...pendingGeminiHistoryItems],
-    [pendingSlashCommandHistoryItems, pendingGeminiHistoryItems],
-  );
 
   toggleBackgroundTasksRef.current = toggleBackgroundTasks;
   isBackgroundTaskVisibleRef.current = isBackgroundTaskVisible;

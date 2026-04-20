@@ -4,17 +4,37 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type {
+  SerializableConfirmationDetails,
+  ToolConfirmationOutcome,
+  ToolConfirmationPayload,
+} from '@google/gemini-cli-core';
+
+export type {
+  SerializableConfirmationDetails,
+  ToolConfirmationOutcome,
+  ToolConfirmationPayload,
+};
+
 export interface HydrationSyncPayload {
   type: 'HYDRATION_SYNC';
   state: string;
   goalSummary: string;
   recentHistory: Array<{ role: string; content: string }>;
+  confirmation?: {
+    callId: string;
+    details: SerializableConfirmationDetails;
+  };
 }
 
 export interface StateChangePayload {
   type: 'STATE_CHANGE';
   state: string;
   goalSummary?: string;
+  confirmation?: {
+    callId: string;
+    details: SerializableConfirmationDetails;
+  };
 }
 
 export interface OutputPayload {
@@ -34,6 +54,13 @@ export interface ProvideInputPayload {
   content: string;
 }
 
+export interface ProvideConfirmationPayload {
+  type: 'PROVIDE_CONFIRMATION';
+  callId: string;
+  outcome: 'allow' | 'deny' | 'cancel';
+  payload?: ToolConfirmationPayload;
+}
+
 export interface CommandPayload {
   type: 'COMMAND';
   action: string;
@@ -45,4 +72,5 @@ export type IpcPayload =
   | OutputPayload
   | ElicitationRequestPayload
   | ProvideInputPayload
+  | ProvideConfirmationPayload
   | CommandPayload;
